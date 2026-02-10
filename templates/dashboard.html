@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="it">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Dashboard Calendario</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@fullcalendar/core/locales/it.global.min.js"></script>
+    
+    <style>
+        #calendar {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            margin-top: 20px;
+        }
+    
+        .sidebar-card {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        }
+    
+        /* --- AGGIUNGI QUESTO PEZZO QUI SOTTO --- */
+        .fc-event {
+            cursor: pointer;
+        }
+    
+        .event-tooltip {
+            position: absolute;
+            background: #333;
+            /* Sfondo scuro */
+            color: #fff;
+            /* Testo bianco */
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            z-index: 9999;
+            /* Assicura che stia sopra a tutto */
+            display: none;
+            pointer-events: none;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        }
+    </style>
+</head>
+
+<body class="bg-light">
+
+    <nav class="navbar navbar-dark bg-primary shadow-sm mb-4">
+        <div class="container">
+            <span class="navbar-brand">Benvenuto, <strong>{{ current_user.username }}</strong></span>
+            <div>
+                {% if current_user.is_admin %}
+                <a href="/admin" class="btn btn-warning btn-sm me-2">Torna ad Admin</a>
+                {% endif %}
+                <a href="/logout" class="btn btn-outline-light btn-sm">Esci</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid px-4">
+        <div class="row">
+            <div class="col-md-3">
+                <div class="sidebar-card">
+                    <h5>📅 Calendari</h5>
+                    <hr>
+                    {% if current_user.can_view_others %}
+                    <label class="form-label text-muted small">Visualizza:</label>
+                    <select class="form-select mb-3" id="calendarSelector">
+                        <option value="{{ current_user.id }}">Mio Calendario</option>
+                        {% for user in public_users %}
+                        <option value="{{ user.id }}">Calendario di {{ user.username }}</option>
+                        {% endfor %}
+                    </select>
+                    {% else %}
+                    <p class="text-muted small">Puoi visualizzare solo il tuo calendario personale.</p>
+                    {% endif %}
+
+                    <div class="mt-4">
+                        <h6>Permessi attivi:</h6>
+                        <small class="d-block">✍️ Scrittura altri: {{ '✅' if current_user.can_write_others else '❌'
+                            }}</small>
+                        <small class="d-block">🛠️ Master Edit: {{ '✅' if current_user.master_edit else '❌' }}</small>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-9">
+                {% if current_user.has_calendar or current_user.can_view_others %}
+                <div id="calendar"></div>
+                {% else %}
+                <div class="alert alert-danger shadow-sm">
+                    <strong>Attenzione:</strong> Non hai i permessi per gestire o visualizzare calendari.
+                    Contatta l'amministratore.
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var calendarEl = document.getElementById('calendar');
+            var eventModal = new bootstrap.Modal(document.getElementById('eventModal'));
+
+            // 1. Sincronizza il selettore con l'utente visualizzato nell'URL
+            const urlParams = new URLSearchParams(window.location.search);
+            const userIdInUrl = urlParams.get('user_id');
+            const selector = document.getElementById('calendarSelector');
+            if (userIdInUrl && selector) {
+                selector.value = userIdInUrl;
+            }
+
+            if (calendarEl) {
+                var calendar = new FullCalendar.Calendar(calendarEl, {
+                    initialView: 'dayGridMonth',
+                    locale: 'it',
+                    buttonText: {
+                        today: 'Oggi',
+                        month: 'Mese',
+                        week: 'Settimana',
+                        day: 'Giorno'
+                    },
+                    allDayText: 'Tutto il giorno',
+                    headerToolbar: {
+                        left: 'prev,next today',
+                        center: 'title',
+                        right: 'dayGridMonth,timeGridWeek,timeGridDay'
+                    },
+
+                    // GESTIONE TOOLTIP (Passaggio del mouse)
+                    eventMouseEnter: function (info) {
+                        let creator = info.event.extendedProps.created_by || "Sconosciuto";
+                        let tooltip = document.createElement('div');
+                        tooltip.className = 'event-tooltip';
+                        tooltip.innerHTML = "📝 Creato da: <b>" + creator + "</b>";
+                        tooltip.id = "temp-tooltip";
+                        document.body.appendChild(tooltip);
+
+                        tooltip.style.display = 'block';
+                        tooltip.style.left = (info.jsEvent.pageX + 10) + 'px';
+                        tooltip.style.top = (info.jsEvent.pageY + 10) + 'px';
+                    },
+                    eventMouseLeave: function () {
+                        let tooltip = document.getElementById('temp-tooltip');
+                        if (tooltip) tooltip.remove();
+                    },
+
+                    // CARICAMENTO EVENTI
+                    events: function (fetchInfo, successCallback, failureCallback) {
+                        const urlParams = new URLSearchParams(window.location.search);
+                        const userId = urlParams.get('user_id') || "";
+
+                        fetch('/get_events?user_id=' + userId)
+                            .then(response => response.json())
+                            .then(data => successCallback(data.events))
+                            .catch(error => failureCallback(error));
+                    },
+
+                    // CLICK SU UNA DATA VUOTA (Nuovo evento)
+                    dateClick: function (info) {
+                        document.getElementById('eventId').value = "";
+                        document.getElementById('eventTitle').value = "";
+                        document.getElementById('selectedDate').value = info.dateStr;
+                        document.getElementById('allDayCheck').checked = false;
+                        document.getElementById('deleteBtn').style.display = 'none';
+                        toggleTimeFields();
+                        eventModal.show();
+                    },
+
+                    // CLICK SU UN EVENTO ESISTENTE (Modifica/Elimina)
+                    eventClick: function (info) {
+                        document.getElementById('eventId').value = info.event.id;
+                        document.getElementById('eventTitle').value = info.event.title;
+                        document.getElementById('allDayCheck').checked = info.event.allDay;
+                        document.getElementById('deleteBtn').style.display = 'block';
+
+                        if (info.event.start && !info.event.allDay) {
+                            let hours = info.event.start.getHours().toString().padStart(2, '0');
+                            let mins = info.event.start.getMinutes().toString().padStart(2, '0');
+                            document.getElementById('startTime').value = hours + ":" + mins;
+                        }
+
+                        toggleTimeFields();
+                        eventModal.show();
+                    }
+                });
+                calendar.render();
+            }
+
+            // Cambio utente dal menu a tendina
+            if (selector) {
+                selector.addEventListener('change', function () {
+                    window.location.href = "/dashboard?user_id=" + this.value;
+                });
+            }
+        });
+
+        // Funzione per nascondere/mostrare i campi orario
+        function toggleTimeFields() {
+            let isAllDay = document.getElementById('allDayCheck').checked;
+            let fields = document.getElementById('timeFields');
+            if (fields) {
+                fields.style.display = isAllDay ? 'none' : 'block';
+            }
+        }
+
+        // SALVATAGGIO EVENTO
+        function saveEvent() {
+            let title = document.getElementById('eventTitle').value;
+            let date = document.getElementById('selectedDate').value;
+            let startTime = document.getElementById('startTime').value;
+            let endTime = document.getElementById('endTime').value;
+            let isAllDay = document.getElementById('allDayCheck').checked;
+            let ownerId = document.getElementById('calendarSelector') ? document.getElementById('calendarSelector').value : null;
+
+            if (title === "") {
+                alert("Inserisci un titolo!");
+                return;
+            }
+
+            if (!isAllDay && endTime <= startTime) {
+                alert("Errore: L'orario di fine non può essere precedente o uguale all'inizio.");
+                return;
+            }
+
+            let payload = {
+                title: title,
+                all_day: isAllDay,
+                start: isAllDay ? date : date + "T" + startTime,
+                end: isAllDay ? date : date + "T" + endTime,
+                calendar_owner_id: ownerId
+            };
+
+            fetch('/add_event', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === "success") {
+                        location.reload();
+                    } else {
+                        alert("Errore: " + data.message);
+                    }
+                })
+                .catch(error => console.error('Errore:', error));
+        }
+
+        // CANCELLAZIONE EVENTO
+        function deleteEvent() {
+            let id = document.getElementById('eventId').value;
+            if (id && confirm("Sei sicuro di voler eliminare questo appuntamento?")) {
+                fetch(`/delete_event/${id}`, { method: 'POST' })
+                    .then(response => response.json())
+                    .then(data => { if (data.status === "success") location.reload(); });
+            }
+        }
+    </script>
+<div class="modal fade" id="eventModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Appuntamento</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="eventId">
+                <div class="mb-3">
+                    <label class="form-label">Cosa devi fare?</label>
+                    <input type="text" id="eventTitle" class="form-control" placeholder="Es: Riunione">
+                </div>
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" id="allDayCheck" onchange="toggleTimeFields()">
+                    <label class="form-check-label">Tutto il giorno</label>
+                </div>
+                <div id="timeFields">
+                    <div class="row">
+                        <div class="col">
+                            <label class="form-label">Inizio</label>
+                            <input type="time" id="startTime" class="form-control" value="09:00">
+                        </div>
+                        <div class="col">
+                            <label class="form-label">Fine</label>
+                            <input type="time" id="endTime" class="form-control" value="10:00">
+                        </div>
+                    </div>
+                </div>
+                <input type="hidden" id="selectedDate">
+            </div>
+            <div class="modal-footer justify-content-between">
+                <button type="button" id="deleteBtn" class="btn btn-danger" onclick="deleteEvent()"
+                    style="display:none;">Elimina</button>
+                <div>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Chiudi</button>
+                    <button type="button" class="btn btn-primary" onclick="saveEvent()">Salva</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="it">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pannello Super Admin</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            background-color: #f8f9fa;
+        }
+
+        .card {
+            border: none;
+            border-radius: 12px;
+        }
+
+        .form-check-input:checked {
+            background-color: #0d6efd;
+            border-color: #0d6efd;
+        }
+        /* Stile per il tooltip personalizzato */
+.fc-event {
+    cursor: pointer;
+}
+.event-tooltip {
+    position: absolute;
+    background: #333;
+    color: #fff;
+    padding: 5px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    z-index: 10001;
+    display: none;
+    pointer-events: none;
+}
+    </style>
+</head>
+
+<body>
+
+    <div class="container py-5">
+        <div class="d-flex justify-content-between align-items-center mb-4 text-center">
+            <h1 class="m-0">Gestione Utenti Calendario</h1>
+            <div>
+                <span class="me-3 text-muted">Ciao, <strong>{{ current_user.username }}</strong></span>
+                <a href="/logout" class="btn btn-outline-danger btn-sm">Esci</a><a href="/dashboard" class="btn btn-outline-primary btn-sm me-2">Vai al Calendario</a>
+            </div>
+        </div>
+
+        <div class="card shadow-sm p-4 mb-5">
+            <h4 class="mb-3">Crea Nuovo Account</h4>
+            <form method="POST" action="/create_user">
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label font-weight-bold">Nome Utente</label>
+                        <input type="text" name="username" class="form-control" placeholder="es. MarioRossi" required>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Password</label>
+                        <input type="password" name="password" class="form-control" required>
+                    </div>
+                </div>
+
+                <hr>
+                <h5 class="text-secondary mb-3">Permessi e Selettori</h5>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" name="has_calendar" id="has_calendar"
+                                onchange="togglePublic()">
+                            <label class="form-check-label">Può avere un proprio calendario?</label>
+                        </div>
+
+                        <div class="form-check form-switch mb-4 ms-4" id="div_is_public" style="opacity: 0.5;">
+                            <input class="form-check-input" type="checkbox" name="is_public" id="is_public" disabled>
+                            <label class="form-check-label text-muted">Può renderlo Pubblico?</label>
+                        </div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" name="can_view_others" id="can_view_others"
+                                onchange="toggleWrite()">
+                            <label class="form-check-label">Può visualizzare calendari altrui?</label>
+                        </div>
+
+                        <div class="form-check form-switch mb-2 ms-4" id="div_can_write" style="opacity: 0.5;">
+                            <input class="form-check-input" type="checkbox" name="can_write_others"
+                                id="can_write_others" disabled>
+                            <label class="form-check-label text-muted">Può aggiungere eventi agli altri?</label>
+                        </div>
+
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" name="master_edit">
+                            <label class="form-check-label"><strong>Master Edit</strong> (Modifica/Elimina
+                                tutto)</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="text-end mt-3">
+                    <button type="submit" class="btn btn-primary btn-lg px-5">Salva Utente</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="card shadow-sm p-4">
+            <h4 class="mb-3">Account Esistenti</h4>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Username</th>
+                            <th class="text-center">Proprio Cal.</th>
+                            <th class="text-center">Pubblico</th>
+                            <th class="text-center">Vedi Altri</th>
+                            <th class="text-center">Scrivi Altri</th>
+                            <th class="text-center">Master</th>
+                            <th class="text-center">Azioni</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for user in users %}
+                        <tr>
+                            <td><strong>{{ user.username }}</strong></td>
+                            <td class="text-center">{{ '✅' if user.has_calendar else '❌' }}</td>
+                            <td class="text-center">{{ '✅' if user.is_public else '❌' }}</td>
+                            <td class="text-center">{{ '✅' if user.can_view_others else '❌' }}</td>
+                            <td class="text-center">{{ '✅' if user.can_write_others else '❌' }}</td>
+                            <td class="text-center">{{ '✅' if user.master_edit else '❌' }}</td>
+                            <td class="text-center">
+                                <a href="/delete_user/{{ user.id }}" class="btn btn-outline-danger btn-sm"
+                                    onclick="return confirm('Sei sicuro?')">Elimina</a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function togglePublic() {
+            let hasCal = document.getElementById('has_calendar').checked;
+            let isPub = document.getElementById('is_public');
+            let div = document.getElementById('div_is_public');
+            isPub.disabled = !hasCal;
+            div.style.opacity = hasCal ? "1" : "0.5";
+            if (!hasCal) isPub.checked = false;
+        }
+
+        function toggleWrite() {
+            let canView = document.getElementById('can_view_others').checked;
+            let canWrite = document.getElementById('can_write_others');
+            let div = document.getElementById('div_can_write');
+            canWrite.disabled = !canView;
+            div.style.opacity = canView ? "1" : "0.5";
+            if (!canView) canWrite.checked = false;
+        }
+        
+    </script>
+</body>
+
+</html>
